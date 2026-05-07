@@ -44,35 +44,47 @@ sudo apt install playit
 After it's installed, run `playit` and follow the instructions to setup an agent in the playit dashboard. 
 
 ### Running Playit as a Service
-By default, the playit agent won't run if the system reboots or if the service crashes. To fix this, we can create a simple service file. 
+By default, the script above installs a systemd service file for us. If you're curious, you can view the file's content by running
 
-Create a service file by running
 ``` bash
-sudo nano /etc/systemd/system/playit.service
+systemctl cat playit
 ```
 
-And then paste in the following:
+and you should get something like
+
 ``` ini
+# /usr/lib/systemd/system/playit.service
 [Unit]
-Description=Playit Service
-After=network.target
+Description=Playit Agent
+Documentation=https://playit.gg
+Wants=network-pre.target
+After=network-pre.target NetworkManager.service systemd-resolved.service
 
 [Service]
-ExecStart=/usr/local/bin/playit start
-Restart=always
-RestartSec=5
-WorkingDirectory=/home/YOURUSER
-User=YOURUSER
+ExecStart=/opt/playit/playit --secret_wait --secret_path /etc/playit/playit.toml -l /var/log/playit/playit.log start
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
-``` 
+```
 
-Then we need to reload systemd, enable the service, and then start it. 
+To start the playit prgram in the background, run
+
 ``` bash
-sudo systemctl daemon-reload
-sudo systemctl enable playit
 sudo systemctl start playit
+```
 
+If you like to have the playit program start when your computer boots, you can "enable" the service by running
+
+``` bash
+sudo systemctl enable playit
+```
+
+To monitor the service these commands can be helpful
+``` bash
 # Check the status to make sure everything looks okay
 sudo systemctl status playit
+
+# Read the logs from the playit program
+sudo tail -f /var/log/playit/playit.log
+```
