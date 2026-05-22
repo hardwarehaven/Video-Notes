@@ -1,0 +1,14 @@
+[Unit]
+Description=Run CEC actions for poweroff
+DefaultDependencies=no
+Before=systemd-poweroff.service systemd-halt.service systemd-reboot.service
+Requires=tv-cec.service
+After=tv-cec.service
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/local/bin/tv-cec standby
+TimeoutStartSec=30
+
+[Install]
+WantedBy=poweroff.target halt.target reboot.target

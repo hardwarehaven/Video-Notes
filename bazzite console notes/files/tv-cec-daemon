@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""
+tv-cec-daemon: A Unix socket daemon for controlling a TV via CEC.
+Run as root. Managed by systemd.
+"""
+
+import cec
+import socket
+import os
+import threading
+import logging
+import signal
+import sys
+from time import sleep
+
+SOCKET_PATH = "/run/tv-cec.sock"
+PING_INTERVAL = 30  # seconds between keepalive pings
+LOG_FILE = "/var/log/tv-cec.log"
+OSD_NAME = "Bazzite"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.FileHandler(LOG_FILE),
+        logging.StreamHandler(sys.stdout),
+    ]
+)
+log = logging.getLogger("tv-cec")
+
+# Global CEC objects
+tv = None
+cec_lock = threading.Lock()
+
+
+def init_cec():
+    global tv
+    log.info("Initializing CEC...")
+    cec.init()
+    tv = cec.Device(cec.CECDEVICE_TV)
+    log.info("CEC initialized successfully.")
+
+
+def keepalive_loop():
+    """Periodically ping the CEC bus to stay active."""
+    while True:
+        sleep(PING_INTERVAL)
+        try:
+            with cec_lock:
+                power = tv.is_on()
+            log.debug(
+                f"Keepalive ping: TV power state is {'on' if power else 'off/standby'}")
+        except Exception as e:
+            log.warning(f"Keepalive ping failed: {e}")
+
+
+def handle_command(cmd):
+    """Process a command string and return a response string."""
+    cmd = cmd.strip().lower()
+    log.info(f"Received command: {cmd}")
+
+    try:
+        with cec_lock:
+            if cmd == "on":
+                tv.power_on()
+                return "OK: TV powered on"
+
+            elif cmd == "standby":
+                tv.standby()
+                return "OK: TV set to standby"
+
+            elif cmd == "status":
+                is_on = tv.is_on()
+                power_str = "on" if is_on else "standby/off"
+                return f"OK: TV is {power_str}"
+
+            else:
+                return f"ERROR: Unknown command '{cmd}'. Valid: on, standby, status"
+
+    except Exception as e:
+        log.error(f"Error handling command '{cmd}': {e}")
+        return f"ERROR: {e}"
+
+
+def client_handler(conn):
+    """Handle a single client connection."""
+    try:
+        data = conn.recv(256).decode("utf-8").strip()
+        if data:
+            response = handle_command(data)
+            log.info(f"Response: {response}")
+            conn.sendall((response + "\n").encode("utf-8"))
+    except Exception as e:
+        log.error(f"Client handler error: {e}")
+    finally:
+        conn.close()
+
+
+def socket_loop():
+    """Accept and dispatch client connections."""
+    if os.path.exists(SOCKET_PATH):
+        os.remove(SOCKET_PATH)
+
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(SOCKET_PATH)
+    os.chmod(SOCKET_PATH, 0o660)
+    server.listen(5)
+    log.info(f"Listening on {SOCKET_PATH}")
+
+    while True:
+        try:
+            conn, _ = server.accept()
+            t = threading.Thread(target=client_handler,
+                                 args=(conn,), daemon=True)
+            t.start()
+        except Exception as e:
+            log.error(f"Socket accept error: {e}")
+
+
+def shutdown(signum, frame):
+    log.info("Shutting down tv-cec-daemon.")
+    if os.path.exists(SOCKET_PATH):
+        os.remove(SOCKET_PATH)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+
+    init_cec()
+
+    # Start keepalive thread
+    t_ping = threading.Thread(target=keepalive_loop, daemon=True)
+    t_ping.start()
+
+    # Start socket listener (blocks forever)
+    socket_loop()

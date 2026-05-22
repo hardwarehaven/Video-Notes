@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""
+tv-cec: Client CLI for tv-cec-daemon.
+Usage: tv-cec <command>
+Commands: on, standby, hdmi1, hdmi2, hdmi3, active, status
+"""
+
+import socket
+import sys
+
+SOCKET_PATH = "/run/tv-cec.sock"
+
+HELP = """Usage: tv-cec <command>
+
+Commands:
+  on          Power on the TV
+  standby     Put the TV into standby
+  status      Query current TV power state
+"""
+
+if len(sys.argv) < 2:
+    print(HELP)
+    sys.exit(1)
+
+cmd = " ".join(sys.argv[1:]).strip().lower()
+
+if cmd in ("-h", "--help", "help"):
+    print(HELP)
+    sys.exit(0)
+
+try:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(SOCKET_PATH)
+    sock.sendall((cmd + "\n").encode("utf-8"))
+
+    response = b""
+    while True:
+        chunk = sock.recv(256)
+        if not chunk:
+            break
+        response += chunk
+
+    print(response.decode("utf-8").strip())
+    sock.close()
+
+except FileNotFoundError:
+    print("ERROR: tv-cec-daemon is not running (socket not found).")
+    sys.exit(1)
+except ConnectionRefusedError:
+    print("ERROR: Could not connect to tv-cec-daemon.")
+    sys.exit(1)
+except Exception as e:
+    print(f"ERROR: {e}")
+    sys.exit(1)

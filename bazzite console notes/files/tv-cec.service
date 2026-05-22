@@ -1,0 +1,16 @@
+[Unit]
+Description=TV CEC Daemon
+After=network.target
+Before=my-cec-onpoweroff.service
+
+[Service]
+Type=simple
+ExecStart=/opt/tv-cec-venv/bin/python3 /usr/local/bin/tv-cec-daemon
+Restart=on-failure
+RestartSec=5
+User=root
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
